@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="top.sephy.infra.system.dao.QuartzDao">
+    <select id="selectScheduleJobList" resultType="top.sephy.infra.system.dto.ScheduleJobDTO">
+        select ifnull(t1.description, t2.description)                                   as description,
+               t1.trigger_name,
+               t1.trigger_group,
+               t1.trigger_state,
+               t1.trigger_type,
+               case when t1.trigger_type = 'CRON' then t3.cron_expression else null end as expression,
+               t2.job_name,
+               t2.job_group,
+               t2.job_class_name
+        from qrtz_triggers t1
+                 inner join qrtz_job_details t2 on t1.job_name = t2.job_name and t1.sched_name = t2.sched_name
+                 left join qrtz_cron_triggers t3
+                           on t1.sched_name = t3.sched_name and t1.trigger_name = t3.trigger_name and
+                              t1.trigger_group = t3.trigger_group
+    </select>
+</mapper>

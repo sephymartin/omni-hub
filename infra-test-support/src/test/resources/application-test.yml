@@ -1,0 +1,21 @@
+ding-ding-robot:
+  accessToken: ad663359acb683536e269f8a82e8dd2a65089e32718a942f4b8db453383f70de
+  secret: SEC1dbc04aaebe14d781f4be592c296b887bd69ea73a6f79a08d941d5228eb6582a
+
+aria2:
+  rpcUrl: 'http://192.168.50.8:6800/jsonrpc'
+  token: '51efb10b-bfa8-4a41-bd78-1bf56f15efb1'
+
+spring:
+  neo4j:
+    uri: bolt://192.168.2.77:7687
+    authentication:
+      username: neo4j
+      password: neo4j
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://192.168.50.21:3306/app_dev?useFastDateParsing=false&zeroDateTimeBehavior=convertToNull&useSSL=false
+    username: app_dev
+    password: app_dev
+    name: master

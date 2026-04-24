@@ -1,0 +1,7 @@
+interface:
+  display_name: 'Database Modeling'
+  short_description: 'Sephy-app database modeling conventions'
+  default_prompt: 'Use $database-modeling to draft the database design section for a sephy-app technical proposal.'
+
+policy:
+  allow_implicit_invocation: true

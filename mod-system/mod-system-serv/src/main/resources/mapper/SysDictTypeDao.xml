@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="top.sephy.infra.system.dao.SysDictTypeDao">
+    <select id="queryDictTypes" resultType="top.sephy.infra.system.entity.SysDictTypeDO">
+        select id, type_code, type_name, parent_type_code, type_desc, sort_order, enabled, sys_build_in, created_time, updated_time
+        from sys_dict_type
+        <where>
+            deleted = 0
+            <include refid="top.sephy.infra.dao.ConvenientSqlDao._criteriaList">
+            </include>
+        </where>
+        order by sort_order asc
+    </select>
+</mapper>

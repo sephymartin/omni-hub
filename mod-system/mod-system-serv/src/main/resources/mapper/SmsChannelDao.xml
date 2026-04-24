@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="top.sephy.infra.system.dao.SmsChannelDao">
+  <resultMap id="BaseResultMap" type="top.sephy.infra.system.entity.SmsChannelDO">
+    <!--@mbg.generated-->
+    <!--@Table sys_sms_channel-->
+    <id column="id" jdbcType="BIGINT" property="id" />
+    <result column="channel_type" jdbcType="VARCHAR" property="channelType" />
+    <result column="channel_status" jdbcType="TINYINT" property="channelStatus" />
+    <result column="channel_config" jdbcType="VARCHAR" property="channelConfig" />
+    <result column="created_by" jdbcType="BIGINT" property="createdBy" />
+    <result column="created_time" jdbcType="TIMESTAMP" property="createdTime" />
+    <result column="updated_by" jdbcType="BIGINT" property="updatedBy" />
+    <result column="updated_time" jdbcType="TIMESTAMP" property="updatedTime" />
+    <result column="deleted" jdbcType="TINYINT" property="deleted" />
+  </resultMap>
+  <sql id="Base_Column_List">
+    <!--@mbg.generated-->
+    id, channel_type, channel_status, channel_config, created_by, created_time, updated_by, 
+    updated_time, deleted
+  </sql>
+</mapper>

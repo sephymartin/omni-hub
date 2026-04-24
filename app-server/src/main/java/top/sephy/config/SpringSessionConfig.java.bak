@@ -1,0 +1,67 @@
+package top.sephy.config;
+
+import java.util.List;
+
+import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.context.annotation.Bean;
+import org.springframework.core.Ordered;
+import org.springframework.session.SessionIdGenerator;
+import org.springframework.session.UuidSessionIdGenerator;
+import org.springframework.session.config.SessionRepositoryCustomizer;
+import org.springframework.session.data.redis.RedisIndexedSessionRepository;
+import org.springframework.session.web.http.CookieHttpSessionIdResolver;
+import org.springframework.session.web.http.HttpSessionIdResolver;
+import org.springframework.session.web.http.SessionRepositoryFilter;
+
+import lombok.RequiredArgsConstructor;
+import top.sephy.infra.session.AuthorizationTokenResolver;
+import top.sephy.infra.session.CustomPrincipalNameIndexResolver;
+import top.sephy.infra.session.DelegateHttpSessionIdResolver;
+import top.sephy.infra.session.RequestParamHttpSessionIdResolver;
+import top.sephy.infra.web.filter.ExcludePatternFilterWrapper;
+
+@RequiredArgsConstructor
+// @Configuration(proxyBeanMethods = false)
+// @EnableRedisIndexedHttpSession(maxInactiveIntervalInSeconds = 3600 * 24, redisNamespace = "app:session")
+public class SpringSessionConfig implements BeanPostProcessor {
+
+    private final WebServerProperties webServerProperties;
+
+    /**
+     * 改造 RedisIndexedSessionRepository
+     *
+     * @return
+     */
+    @Bean
+    public SessionRepositoryCustomizer<RedisIndexedSessionRepository> sessionRepositoryCustomizer() {
+        return sessionRepository -> {
+            sessionRepository.setIndexResolver(new CustomPrincipalNameIndexResolver());
+        };
+    }
+
+    @Bean
+    public HttpSessionIdResolver httpSessionIdResolver() {
+        String tokenName = "Authorization";
+        return new DelegateHttpSessionIdResolver(List.of(new AuthorizationTokenResolver(),
+            new RequestParamHttpSessionIdResolver(tokenName), new CookieHttpSessionIdResolver()));
+    }
+
+    @Bean
+    public SessionIdGenerator sessionIdGenerator() {
+        return () -> UuidSessionIdGenerator.getInstance().generate().replace("-", "");
+    }
+
+    @Override
+    public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
+        if (bean instanceof SessionRepositoryFilter<?> filter) {
+            // camunda 引擎webapp 不用 spring session 做管理
+            ExcludePatternFilterWrapper excludePatternFilterWrapper =
+                new ExcludePatternFilterWrapper(filter, List.of("/camunda/**"));
+            excludePatternFilterWrapper.setOrder(Ordered.HIGHEST_PRECEDENCE);
+            return excludePatternFilterWrapper;
+        }
+        return bean;
+    }
+
+}

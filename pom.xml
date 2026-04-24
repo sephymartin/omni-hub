@@ -1,0 +1,333 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>top.sephy</groupId>
+        <artifactId>framework-dependencies</artifactId>
+        <version>4.0.0-SNAPSHOT</version>
+        <!-- lookup parent from repository -->
+        <relativePath/>
+    </parent>
+
+    <artifactId>omni-hub</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>omni-hub</name>
+    <url>http://app.sephy.top</url>
+
+    <modules>
+        <module>infra-archunit</module>
+        <module>infra-common</module>
+        <module>infra-base-dependency</module>
+        <module>infra-config-support</module>
+        <module>infra-test-support</module>
+        <module>mod-system</module>
+        <module>app-server</module>
+    </modules>
+
+    <properties>
+        <java.version>25</java.version>
+        <sonar-maven-plugin.version>3.11.0.3922</sonar-maven-plugin.version>
+        <!-- https://docs.sonarsource.com/sonarqube/latest/analyzing-source-code/analysis-parameters/ -->
+        <sonar.projectKey>${project.artifactId}</sonar.projectKey>
+        <sonar.host.url>http://sonar.sephy.io</sonar.host.url>
+        <sonar.token>sqp_55bcb426a16739e9801f12cf5df931c0ef78711a</sonar.token>
+        <qiniu-sdk.version>7.15.0</qiniu-sdk.version>
+        <elasticsearch-client.version>9.2.6</elasticsearch-client.version>
+
+        <rewrite-maven-plugin.version>6.8.1</rewrite-maven-plugin.version>
+        <rewrite-static-analysis.vesion>2.9.0</rewrite-static-analysis.vesion>
+
+        <!-- ArchUnit Maven Plugin 默认跳过（本地开发），CI 环境通过 -DskipArchUnit=false 强制执行 -->
+        <skipArchUnit>true</skipArchUnit>
+
+        <!-- Spotless 配置文件目录，覆盖父 POM 配置，使用多模块项目根目录的 style -->
+        <style.folder>${maven.multiModuleProjectDirectory}/style</style.folder>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>top.sephy</groupId>
+                <artifactId>infra-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>top.sephy</groupId>
+                <artifactId>infra-base-dependency</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>top.sephy</groupId>
+                <artifactId>infra-test-support</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>top.sephy</groupId>
+                <artifactId>infra-archunit</artifactId>
+                <version>${project.version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>top.sephy</groupId>
+                <artifactId>infra-archunit</artifactId>
+                <version>${project.version}</version>
+                <type>test-jar</type>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>top.sephy</groupId>
+                <artifactId>mod-system-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>top.sephy</groupId>
+                <artifactId>mod-system-serv</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>top.sephy</groupId>
+                <artifactId>app-server</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>${maven-surefire-plugin.version}</version>
+                    <!-- https://allurereport.org/docs/junit5/ -->
+                    <configuration>
+                        <argLine>-javaagent:"${settings.localRepository}/org/aspectj/aspectjweaver/${aspectj.version}/aspectjweaver-${aspectj.version}.jar"</argLine>
+                        <testFailureIgnore>true</testFailureIgnore>
+                    </configuration>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.aspectj</groupId>
+                            <artifactId>aspectjweaver</artifactId>
+                            <version>${aspectj.version}</version>
+                        </dependency>
+                    </dependencies>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>${maven-compiler-plugin.version}</version>
+                    <configuration>
+                        <source>${java.version}</source>
+                        <target>${java.version}</target>
+                        <!-- https://bootify.io/spring-data/mapstruct-with-maven-and-lombok.html -->
+                        <annotationProcessorPaths>
+                            <path>
+                                <groupId>org.projectlombok</groupId>
+                                <artifactId>lombok</artifactId>
+                                <version>${lombok.version}</version>
+                            </path>
+                        </annotationProcessorPaths>
+                        <!--<compilerArgs>
+                            &lt;!&ndash; jdk 编译后保留方法参数中的参数名 jdk8 支持 &ndash;&gt;
+                            <arg>-parameters</arg>
+                        </compilerArgs>-->
+                    </configuration>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-source-plugin</artifactId>
+                    <version>${maven-source-plugin.version}</version>
+                    <configuration>
+                        <attach>true</attach>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <goals>
+                                <goal>jar</goal>
+                            </goals>
+                            <phase>compile</phase>
+                        </execution>
+                    </executions>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.projectlombok</groupId>
+                    <artifactId>lombok-maven-plugin</artifactId>
+                    <version>${lombok-maven-plugin.version}</version>
+                    <executions>
+                        <execution>
+                            <goals>
+                                <goal>delombok</goal>
+                            </goals>
+                            <phase>generate-sources</phase>
+                        </execution>
+                    </executions>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.sonarsource.scanner.maven</groupId>
+                    <artifactId>sonar-maven-plugin</artifactId>
+                    <version>${sonar-maven-plugin.version}</version>
+                </plugin>
+
+                <!-- ArchUnit Maven Plugin - 架构规则验证 -->
+                <plugin>
+                    <groupId>com.societegenerale.commons</groupId>
+                    <artifactId>arch-unit-maven-plugin</artifactId>
+                    <version>4.0.2</version>
+                    <configuration>
+                        <!-- 通过属性控制是否跳过，默认本地开发跳过，CI 环境强制执行 -->
+                        <skip>${skipArchUnit}</skip>
+
+                        <!-- 扫描规则类 - 使用 configurableRules 而不是 preConfiguredRules -->
+                        <rules>
+                            <configurableRules>
+                                <configurableRule>
+                                    <rule>top.sephy.archunit.rule.CyclicDependencyRules</rule>
+                                </configurableRule>
+                                <configurableRule>
+                                    <rule>top.sephy.archunit.rule.DependencyInjectionRules</rule>
+                                </configurableRule>
+                                <configurableRule>
+                                    <rule>top.sephy.archunit.rule.LayeredArchitectureRules</rule>
+                                </configurableRule>
+                                <configurableRule>
+                                    <rule>top.sephy.archunit.rule.LombokUsageRules</rule>
+                                </configurableRule>
+                                <configurableRule>
+                                    <rule>top.sephy.archunit.rule.MyBatisPlusUsageRules</rule>
+                                </configurableRule>
+                                <configurableRule>
+                                    <rule>top.sephy.archunit.rule.NamingConventionRules</rule>
+                                </configurableRule>
+                                <configurableRule>
+                                    <rule>top.sephy.archunit.rule.UtilsClassRules</rule>
+                                </configurableRule>
+                            </configurableRules>
+                        </rules>
+                    </configuration>
+                    <dependencies>
+                        <!-- 依赖 infra-archunit 的规则类 -->
+                        <dependency>
+                            <groupId>top.sephy</groupId>
+                            <artifactId>infra-archunit</artifactId>
+                            <version>${project.version}</version>
+                        </dependency>
+                    </dependencies>
+                    <executions>
+                        <execution>
+                            <id>archunit-check</id>
+                            <goals>
+                                <goal>arch-test</goal>
+                            </goals>
+                            <phase>test</phase>
+                        </execution>
+                    </executions>
+                </plugin>
+
+            </plugins>
+        </pluginManagement>
+
+        <plugins>
+            <plugin>
+                <groupId>org.projectlombok</groupId>
+                <artifactId>lombok-maven-plugin</artifactId>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+                <configuration>
+                    <attach>true</attach>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>jar-no-fork</goal>
+                        </goals>
+                        <phase>compile</phase>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- directory-maven-plugin 已移除，不再需要动态查找 style 目录 -->
+
+            <plugin>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+                <configuration>
+                    <java>
+                        <licenseHeader>
+                            <file>${maven.multiModuleProjectDirectory}/license-header</file>
+                            <delimiter>package</delimiter>
+                        </licenseHeader>
+                    </java>
+                </configuration>
+            </plugin>
+
+            <!--            <plugin>-->
+            <!--                <groupId>org.apache.maven.plugins</groupId>-->
+            <!--                <artifactId>maven-checkstyle-plugin</artifactId>-->
+            <!--                <version>${maven-checkstyle-plugin.version}</version>-->
+            <!--                <configuration>-->
+            <!--                    <configLocation>${project.basedir}/style/p3c-eclipse-codestyle.xml</configLocation>-->
+            <!--                    <encoding>UTF-8</encoding>-->
+            <!--                    <consoleOutput>true</consoleOutput>-->
+            <!--                    <failsOnError>true</failsOnError>-->
+            <!--                    <linkXRef>false</linkXRef>-->
+            <!--                </configuration>-->
+            <!--                <executions>-->
+            <!--                    <execution>-->
+            <!--                        <id>validate</id>-->
+            <!--                        <phase>validate</phase>-->
+            <!--                        <goals>-->
+            <!--                            <goal>check</goal>-->
+            <!--                        </goals>-->
+            <!--                    </execution>-->
+            <!--                </executions>-->
+            <!--            </plugin>-->
+
+            <plugin>
+                <groupId>org.openrewrite.maven</groupId>
+                <artifactId>rewrite-maven-plugin</artifactId>
+                <version>${rewrite-maven-plugin.version}</version>
+                <configuration>
+                    <exportDatatables>true</exportDatatables>
+                    <activeRecipes>
+                        <recipe>org.openrewrite.staticanalysis.AddSerialVersionUidToSerializable</recipe>
+                    </activeRecipes>
+                </configuration>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.openrewrite.recipe</groupId>
+                        <artifactId>rewrite-static-analysis</artifactId>
+                        <version>2.9.0</version>
+                    </dependency>
+                </dependencies>
+            </plugin>
+        </plugins>
+    </build>
+
+    <!--    <reporting>-->
+    <!--        <plugins>-->
+    <!--            <plugin>-->
+    <!--                <groupId>org.apache.maven.plugins</groupId>-->
+    <!--                <artifactId>maven-checkstyle-plugin</artifactId>-->
+    <!--                <version>${maven-checkstyle-plugin.version}</version>-->
+    <!--                <reportSets>-->
+    <!--                    <reportSet>-->
+    <!--                        <reports>-->
+    <!--                            <report>checkstyle</report>-->
+    <!--                        </reports>-->
+    <!--                    </reportSet>-->
+    <!--                </reportSets>-->
+    <!--            </plugin>-->
+    <!--        </plugins>-->
+    <!--    </reporting>-->
+</project>

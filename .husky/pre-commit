@@ -1,0 +1,13 @@
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+# 检查 mise 配置文件是否存在
+if { [ -f "mise.local.toml" ] || [ -f "mise.toml" ] || [ -f "mise/config.toml" ] || [ -f "$HOME/.config/mise.toml" ] || [ -f "$HOME/.config/mise/config.toml" ]; }; then
+  # 检查 mise 是否已安装
+  if command -v mise &> /dev/null; then
+    # 激活 mise 环境
+    eval "$(mise activate bash)"
+  fi
+fi
+
+npx lint-staged --verbose --debug

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="top.sephy.infra.dao.ConvenientSqlDao">
+    <sql id="_criteriaList">
+        <if test="_expressions != null and _expressions.size() > 0">
+            <foreach collection="_expressions" item="_expr">
+                AND ${_expr.field} ${_expr.op.operator}
+                <if test="_expr.op.binary">
+                    <choose>
+                        <when test="_expr.op.iterable">
+                            <foreach collection="_expr.val" item="_item" open="(" close=")" separator=",">
+                                #{_item}
+                            </foreach>
+                        </when>
+                        <otherwise>
+                            #{_expr.val}
+                        </otherwise>
+                    </choose>
+                </if>
+            </foreach>
+        </if>
+    </sql>
+</mapper>

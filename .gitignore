@@ -1,0 +1,26 @@
+.sdkmanrc
+
+.idea
+*.iml
+
+target
+allure-results
+
+logs
+
+node_modules
+.worktrees
+
+.flattened-pom.xml
+
+saobei_token.txt
+# 扫呗 API Token 文件（敏感信息，不应提交到版本控制）
+biz-crawler/src/main/resources/saobei_token.txt
+
+# H2 数据库文件
+data/
+*.mv.db
+*.trace.db
+/web-server/build/app.jar
+
+.pnpm-store/

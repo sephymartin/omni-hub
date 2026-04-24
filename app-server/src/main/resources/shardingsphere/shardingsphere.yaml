@@ -1,0 +1,27 @@
+mode:
+  type: Standalone
+  repository:
+    type: JDBC
+
+rules:
+- !ENCRYPT
+  tables:
+    biz_customer: # 加密表名称
+      columns:
+        mobile:
+          cipherColumn: mobile
+          encryptorName: aes-encryptor
+        id_card_no: # 加密列名称
+          cipherColumn: id_card_no
+          encryptorName: aes-encryptor
+      # 是否使用加密列进行查询。在有原文列的情况下，可以使用原文列进行查询
+      queryWithCipherColumn: true
+
+  # 加密算法配置
+  encryptors:
+    aes-encryptor:
+      type: AES
+      props:
+        aes-key-value: 123456abc
+
+  queryWithCipherColumn: true

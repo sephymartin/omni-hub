@@ -1,0 +1,23 @@
+---
+description: Entity 实体类迁移指南(项目特定)
+globs: ["**/*DO.java", "**/*Entity.java"]
+---
+
+## Entity 实体类迁移指南
+
+本指南用于项目中废弃实体基类的迁移。
+
+### 废弃类替代映射
+
+| 废弃类 | 替代方案 |
+|--------|----------|
+| `AbstractEntity` | `AbstractAuditableEntity` |
+| `AbstractTenantEntity` | `AbstractTenantAuditableEntity` |
+| `AbstractBaseLogicDeleteEntity` | `AbstractAuditableEntity` + deleted 字段 |
+
+### 迁移说明
+
+在修改现有实体类或创建新实体类时:
+- 如果遇到继承废弃类的实体,按上表进行替换
+- 新建实体类应直接使用替代方案中的基类
+- 详细的基类选择规范参见 `mybatis-plus.mdc`

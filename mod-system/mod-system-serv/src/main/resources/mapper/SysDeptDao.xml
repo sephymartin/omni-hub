@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="top.sephy.infra.system.dao.SysDeptDao">
+    <!--  @formatter:off  -->
+    <select id="selectRecursiveByParentId" resultType="top.sephy.infra.system.entity.SysDeptDO">
+    with recursive tree_cte as (
+        select id, parent_id, dept_label, deleted, created_by, created_time, updated_by, updated_time
+        from sys_dept
+        where id = #{parentId} and deleted = 0
+        union all
+        select t1.id, t1.parent_id, t1.dept_label, t1.deleted, t1.created_by, t1.created_time, t1.updated_by, t1.updated_time
+        from sys_dept t1 inner join tree_cte t2 on t1.parent_id = t2.id
+        where t1.deleted = 0
+    )
+    select * from tree_cte
+    </select>
+    <!--  @formatter:on  -->
+</mapper>

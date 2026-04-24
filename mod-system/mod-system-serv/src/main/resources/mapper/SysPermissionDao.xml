@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="top.sephy.infra.system.dao.SysPermissionDao">
+    <sql id="all_columns">
+        id,
+        parent_id,
+        permission_code,
+        permission_name,
+        permission_type,
+        resource_urls,
+        description,
+        sort,
+        status_code,
+        sys_build_in,
+        deleted,
+        created_by,
+        created_time,
+        updated_by,
+        updated_time
+    </sql>
+
+    <select id="selectByResourceUrl" resultType="top.sephy.infra.system.entity.SysPermissionDO">
+        SELECT <include refid="all_columns"/>
+        FROM sys_permission
+        WHERE deleted = 0
+          AND status_code = 1
+          AND JSON_CONTAINS(resource_urls, JSON_QUOTE(#{resourceUrl}))
+    </select>
+</mapper>

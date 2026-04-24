@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="top.sephy.infra.system.dao.SysDictDao">
+    <sql id="all_columns">
+        id,
+        dict_type,
+        dict_code,
+        dict_label,
+        disabled,
+        dict_sort,
+        dict_desc,
+        deleted,
+        created_by,
+        created_time,
+        updated_by,
+        updated_time
+    </sql>
+
+    <select id="queryDictList" resultType="top.sephy.infra.system.dto.SysDictDTO">
+        select id, dict_type, dict_code, dict_label, disabled, dict_sort, dict_desc
+        from sys_dict
+        <where>
+            deleted = 0
+            <include refid="top.sephy.infra.dao.ConvenientSqlDao._criteriaList"/>
+        </where>
+        order by id desc
+    </select>
+
+    <select id="countByTypeAndCode" resultType="int">
+        select count(*)
+        from sys_dict
+        where dict_code = #{dictCode}
+          and dict_type = #{dictType}
+    </select>
+
+    <select id="selectByTypeAndCode" resultType="top.sephy.infra.system.entity.SysDictDO">
+        select
+        <include refid="all_columns"/>
+        from sys_dict
+        where dict_code = #{dictCode}
+          and dict_type = #{dictType}
+    </select>
+</mapper>

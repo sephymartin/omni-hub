@@ -1,0 +1,545 @@
+name: 镜像制作
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: '是否跳过测试'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+      enable_debug:
+        description: '是否启用调试模式'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+      deploy_after_build:
+        description: '构建完成后是否触发部署'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+      deploy_service:
+        description: '需要更新的 docker compose 服务名'
+        required: false
+        default: 'web-server'
+        type: string
+
+      deploy_transport:
+        description: '部署时镜像传输方式'
+        required: false
+        default: 'copy'
+        type: choice
+        options:
+          - 'copy'
+          - 'pull'
+
+jobs:
+  build_and_push:
+    name: 构建并推送镜像
+    runs-on: self-hosted
+    outputs:
+      image_ref: ${{ steps.image_metadata.outputs.image_ref }}
+      image_tag: ${{ steps.image_metadata.outputs.image_tag }}
+      registry: ${{ steps.image_metadata.outputs.registry }}
+      image_name: ${{ steps.image_metadata.outputs.image_name }}
+    steps:
+      - name: 记录开始时间
+        id: start_time
+        run: |
+          echo "START_TIME=$(date +%s)" >> $GITHUB_ENV
+          echo "START_TIME_DISPLAY=$(date '+%Y-%m-%d %H:%M:%S')" >> $GITHUB_ENV
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+          # cache: 'maven'
+          # settings-path: .github/workflows/settings.xml
+
+      - name: Set up Maven
+        uses: stCarolas/setup-maven@v5
+        with:
+          maven-version: 3.9.12
+
+      - name: Create Maven settings.xml
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
+            
+            <localRepository>/root/.m2/repository</localRepository>
+            
+            <servers>
+              <server>
+                <id>sephy-maven-releases</id>
+                <username>${{ secrets.MAVEN_USERNAME }}</username>
+                <password>${{ secrets.MAVEN_PASSWORD }}</password>
+              </server>
+              <server>
+                <id>sephy-maven-snapshots</id>
+                <username>${{ secrets.MAVEN_USERNAME }}</username>
+                <password>${{ secrets.MAVEN_PASSWORD }}</password>
+              </server>
+            </servers>
+            
+            <profiles>
+              <profile>
+                <id>sephy</id>
+                <properties>
+                  <altReleaseDeploymentRepository>
+                    sephy-maven-releases::default::https://maven.sephy.top/releases/
+                  </altReleaseDeploymentRepository>
+                  <altSnapshotDeploymentRepository>
+                    sephy-maven-snapshots::default::https://maven.sephy.top/snapshots/
+                  </altSnapshotDeploymentRepository>
+                </properties>
+                <repositories>
+                  <repository>
+                    <id>sephy-maven-releases</id>
+                    <url>https://maven.sephy.top/releases/</url>
+                    <releases>
+                      <enabled>true</enabled>
+                    </releases>
+                  </repository>
+                  <repository>
+                    <id>sephy-maven-snapshots</id>
+                    <url>https://maven.sephy.top/snapshots/</url>
+                    <snapshots>
+                      <enabled>true</enabled>
+                      <updatePolicy>always</updatePolicy>
+                      <checksumPolicy>warn</checksumPolicy>
+                    </snapshots>
+                  </repository>
+                </repositories>
+                <pluginRepositories>
+                  <pluginRepository>
+                    <id>sephy-maven-releases</id>
+                    <url>https://maven.sephy.top/releases/</url>
+                  </pluginRepository>
+                  <pluginRepository>
+                    <id>sephy-maven-snapshots</id>
+                    <url>https://maven.sephy.top/snapshots/</url>
+                    <snapshots>
+                      <enabled>true</enabled>
+                    </snapshots>
+                  </pluginRepository>
+                </pluginRepositories>
+              </profile>
+            </profiles>
+            
+            <activeProfiles>
+              <activeProfile>sephy</activeProfile>
+            </activeProfiles>
+          </settings>
+          EOF
+
+      - name: 🔍 调试 - 环境信息检查
+        if: github.event.inputs.enable_debug == 'true'
+        run: |
+          echo "========================================="
+          echo "🐳 容器环境信息"
+          echo "========================================="
+          echo "当前用户: $(whoami)"
+          echo "工作目录: $(pwd)"
+          echo ""
+
+          echo "📌 Java 环境:"
+          java -version
+          echo "JAVA_HOME: ${JAVA_HOME:-未设置}"
+          echo "Java 可执行文件: $(which java)"
+          echo ""
+
+          echo "📌 Maven 环境:"
+          mvn -version
+          echo ""
+
+          echo "========================================="
+          echo "📁 Maven 配置检查"
+          echo "========================================="
+          if [ -d "/root/.m2" ]; then
+            echo "✅ /root/.m2 目录存在"
+            ls -lah /root/.m2/ 2>/dev/null || echo "无法列出目录内容"
+            echo ""
+            
+            if [ -f "/root/.m2/settings.xml" ]; then
+              echo "✅ settings.xml 存在"
+              echo "Maven 有效配置（Nexus 相关）:"
+              mvn help:effective-settings | grep -A 5 -B 2 "nexus" || echo "未找到 nexus 配置"
+            else
+              echo "⚠️  settings.xml 不存在"
+            fi
+            echo ""
+            
+            if [ -d "/root/.m2/repository" ]; then
+              echo "✅ Maven 本地仓库存在"
+              echo "缓存大小: $(du -sh /root/.m2/repository 2>/dev/null | cut -f1 || echo '未知')"
+            else
+              echo "ℹ️  Maven 本地仓库不存在（首次构建会创建）"
+            fi
+          else
+            echo "❌ /root/.m2 目录不存在 - 挂载失败！"
+            exit 1
+          fi
+          echo "========================================="
+
+      - name: 构建应用 jar 文件
+        run: |
+          echo "========================================="
+          echo "🚀 开始构建应用 jar 文件"
+          echo "========================================="
+
+          # 根据 enable_debug 参数决定是否添加 -X
+          DEBUG_FLAG=""
+          if [ "${{ github.event.inputs.enable_debug }}" = "true" ]; then
+            DEBUG_FLAG="-X"
+            echo "🐛 调试模式已启用"
+          fi
+
+          # 尝试清理，失败则跳过（权限问题容错）
+          echo "🧹 尝试清理构建目录..."
+          mvn clean -pl web-server -am -B $DEBUG_FLAG 2>/dev/null || {
+            echo "⚠️  清理失败，跳过清理步骤继续构建..."
+          }
+
+          # 使用模块化构建 web-server 及其依赖
+          echo "📦 开始构建 web-server 模块及其依赖..."
+          timeout 5m mvn -T 1C package \
+            -pl web-server -am \
+            -Dmaven.test.skip=${{ github.event.inputs.skip_tests || 'true' }} \
+            -B $DEBUG_FLAG | tee /tmp/maven-build.log || {
+              echo "❌ 构建失败，查看错误日志:"
+              tail -100 /tmp/maven-build.log
+              exit 1
+            }
+
+          # 读取版本号并保存到环境变量
+          VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout -pl web-server)
+          echo "📌 项目版本: $VERSION"
+          echo "VERSION=${VERSION}" >> $GITHUB_ENV
+
+          # 验证 jar 文件是否存在
+          JAR_FILE="web-server/target/web-server-${VERSION}.jar"
+          if [ ! -f "$JAR_FILE" ]; then
+            echo "❌ jar 文件未找到: $JAR_FILE"
+            exit 1
+          fi
+          echo "✅ jar 文件构建成功: $JAR_FILE"
+
+          # 复制 jar 文件到 build 目录
+          mkdir -p web-server/build
+          cp "$JAR_FILE" web-server/build/app.jar
+          echo "✅ jar 文件已复制到: web-server/build/app.jar"
+
+      - name: 构建 Docker 镜像
+        env:
+          VERSION: ${{ env.VERSION }}
+        run: |
+          echo "========================================="
+          echo "🐳 开始构建 Docker 镜像"
+          echo "========================================="
+
+          # 使用环境变量中的版本号
+          echo "📌 项目版本: $VERSION"
+
+          # 获取 Git SHA（短 SHA，前 7 位）
+          GITHUB_SHA="${{ github.sha }}"
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          echo "📌 Git SHA: $GITHUB_SHA (短 SHA: $SHORT_SHA)"
+          echo "SHORT_SHA=${SHORT_SHA}" >> $GITHUB_ENV
+
+          # 镜像名称和 registry
+          IMAGE_NAME="web-server"
+          REGISTRY="docker-registry.sephy.top"
+          echo "IMAGE_NAME=${IMAGE_NAME}" >> $GITHUB_ENV
+          echo "REGISTRY=${REGISTRY}" >> $GITHUB_ENV
+
+          # 使用标准 docker build（与 Zot Registry 兼容性更好）
+          # Zot 对 manifest 格式要求严格，标准 docker build 生成的 manifest v2 格式完全兼容
+          echo "🔨 使用标准 docker build 构建镜像（兼容 Zot Registry）"
+          cd web-server/build
+
+          timeout 10m docker build \
+            --build-arg JAR_FILE=app.jar \
+            --build-arg APPUSER_UID=1000 \
+            --build-arg APPUSER_GID=1000 \
+            -t ${IMAGE_NAME}:latest \
+            -f Dockerfile \
+            . || {
+              echo "❌ Docker 镜像构建失败"
+              exit 1
+            }
+
+          echo "✅ Docker 镜像构建成功: ${IMAGE_NAME}:latest"
+
+          # 获取镜像 digest（反映镜像内容变化，包括依赖更新）
+          FULL_DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${IMAGE_NAME}:latest 2>/dev/null || echo "")
+          if [ -z "$FULL_DIGEST" ]; then
+            # 如果 RepoDigests 为空，使用 Id 作为备选
+            FULL_DIGEST=$(docker inspect --format='{{.Id}}' ${IMAGE_NAME}:latest)
+          fi
+          DIGEST_SHORT=$(echo ${FULL_DIGEST} | sed 's/.*sha256://' | cut -c1-12)
+          echo "📌 镜像 Digest: $FULL_DIGEST (短前缀: $DIGEST_SHORT)"
+          echo "DIGEST_SHORT=${DIGEST_SHORT}" >> $GITHUB_ENV
+
+          # 生成所有标签
+          TAG_LATEST="${IMAGE_NAME}:latest"
+          TAG_VERSION="${IMAGE_NAME}:${VERSION}"
+          TAG_VERSION_SHA_DIGEST="${IMAGE_NAME}:${VERSION}-${SHORT_SHA}-${DIGEST_SHORT}"
+          TAG_SHA_DIGEST="${IMAGE_NAME}:${SHORT_SHA}-${DIGEST_SHORT}"
+
+          echo "🏷️  生成的标签:"
+          echo "  - $TAG_LATEST"
+          echo "  - $TAG_VERSION"
+          echo "  - $TAG_VERSION_SHA_DIGEST"
+          echo "  - $TAG_SHA_DIGEST"
+
+          # 为镜像打上所有标签
+          docker tag ${IMAGE_NAME}:latest ${TAG_VERSION}
+          docker tag ${IMAGE_NAME}:latest ${TAG_VERSION_SHA_DIGEST}
+          docker tag ${IMAGE_NAME}:latest ${TAG_SHA_DIGEST}
+          echo "✅ 所有标签已创建"
+
+      - name: 导出镜像元数据
+        id: image_metadata
+        env:
+          VERSION: ${{ env.VERSION }}
+          SHORT_SHA: ${{ env.SHORT_SHA }}
+          DIGEST_SHORT: ${{ env.DIGEST_SHORT }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+          REGISTRY: ${{ env.REGISTRY }}
+        run: |
+          IMAGE_TAG="${VERSION}-${SHORT_SHA}-${DIGEST_SHORT}"
+          IMAGE_REF="${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+
+          echo "IMAGE_TAG=${IMAGE_TAG}" >> $GITHUB_ENV
+          echo "IMAGE_REF=${IMAGE_REF}" >> $GITHUB_ENV
+
+          echo "image_tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+          echo "image_ref=${IMAGE_REF}" >> $GITHUB_OUTPUT
+          echo "registry=${REGISTRY}" >> $GITHUB_OUTPUT
+          echo "image_name=${IMAGE_NAME}" >> $GITHUB_OUTPUT
+
+          echo "📌 本次部署使用镜像: ${IMAGE_REF}"
+
+      # - name: 'Set up skopeo'
+      #   uses: warjiang/setup-skopeo@main
+      #   with:
+      #     version: latest
+
+      - name: 推送镜像到 Registry
+        env:
+          VERSION: ${{ env.VERSION }}
+          SHORT_SHA: ${{ env.SHORT_SHA }}
+          DIGEST_SHORT: ${{ env.DIGEST_SHORT }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+          REGISTRY: ${{ env.REGISTRY }}
+        run: |
+          echo "========================================="
+          echo "📤 开始推送镜像到 Registry"
+          echo "========================================="
+
+          # 使用环境变量
+          echo "📌 项目版本: $VERSION"
+          echo "📌 Git 短 SHA: $SHORT_SHA"
+          echo "📌 镜像短 Digest: $DIGEST_SHORT"
+
+          # 检查镜像信息
+          echo ""
+          echo "🔍 诊断镜像信息..."
+          echo "镜像 ID:"
+          docker images ${IMAGE_NAME}:latest --format "{{.ID}}"
+          echo ""
+
+          # 为镜像打上 registry 前缀标签
+          echo "🏷️  为镜像打上 registry 标签..."
+          docker tag ${IMAGE_NAME}:latest ${REGISTRY}/${IMAGE_NAME}:latest
+          docker tag ${IMAGE_NAME}:${VERSION} ${REGISTRY}/${IMAGE_NAME}:${VERSION}
+          docker tag ${IMAGE_NAME}:${VERSION}-${SHORT_SHA}-${DIGEST_SHORT} ${REGISTRY}/${IMAGE_NAME}:${VERSION}-${SHORT_SHA}-${DIGEST_SHORT}
+          docker tag ${IMAGE_NAME}:${SHORT_SHA}-${DIGEST_SHORT} ${REGISTRY}/${IMAGE_NAME}:${SHORT_SHA}-${DIGEST_SHORT}
+
+          # 推送所有标签到 registry
+          echo "📤 推送镜像标签到 registry..."
+          timeout 5m docker push ${REGISTRY}/${IMAGE_NAME}:latest || {
+            echo "❌ 推送 latest 标签失败"
+            exit 1
+          }
+          docker push ${REGISTRY}/${IMAGE_NAME}:${VERSION} || {
+            echo "❌ 推送版本标签失败"
+            exit 1
+          }
+          docker push ${REGISTRY}/${IMAGE_NAME}:${VERSION}-${SHORT_SHA}-${DIGEST_SHORT} || {
+            echo "❌ 推送版本-SHA-Digest 标签失败"
+            exit 1
+          }
+          docker push ${REGISTRY}/${IMAGE_NAME}:${SHORT_SHA}-${DIGEST_SHORT} || {
+            echo "❌ 推送 SHA-Digest 标签失败"
+            exit 1
+          }
+
+          echo ""
+          echo "✅ 所有镜像标签已成功推送到 registry"
+          echo "📦 推送的镜像:"
+          echo "  - ${REGISTRY}/${IMAGE_NAME}:latest"
+          echo "  - ${REGISTRY}/${IMAGE_NAME}:${VERSION}"
+          echo "  - ${REGISTRY}/${IMAGE_NAME}:${VERSION}-${SHORT_SHA}-${DIGEST_SHORT}"
+          echo "  - ${REGISTRY}/${IMAGE_NAME}:${SHORT_SHA}-${DIGEST_SHORT}"
+
+      - name: 发送飞书通知
+        if: always()
+        run: |
+          # 计算执行时长
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          DURATION_MIN=$((DURATION / 60))
+          DURATION_SEC=$((DURATION % 60))
+
+          # 判断执行结果
+          if [ "${{ job.status }}" == "success" ]; then
+            STATUS_TEXT="成功"
+            STATUS_COLOR="green"
+          else
+            STATUS_TEXT="失败"
+            STATUS_COLOR="red"
+          fi
+
+          # 获取触发人信息
+          TRIGGER_USER="${{ github.actor }}"
+
+          # 构建飞书消息卡片 JSON
+          CARD_JSON=$(cat <<EOF
+          {
+            "msg_type": "interactive",
+            "card": {
+              "header": {
+                "title": {
+                  "content": "GitHub Action 执行结果: ${STATUS_TEXT}",
+                  "tag": "plain_text"
+                },
+                "template": "${STATUS_COLOR}"
+              },
+              "elements": [
+                {
+                  "tag": "div",
+                  "fields": [
+                    {
+                      "is_short": true,
+                      "text": {
+                        "tag": "lark_md",
+                        "content": "**仓库信息:**\n${{ github.repository }}"
+                      }
+                    },
+                    {
+                      "is_short": true,
+                      "text": {
+                        "tag": "lark_md",
+                        "content": "**触发事件:**\n${{ github.event_name }}"
+                      }
+                    },
+                    {
+                      "is_short": true,
+                      "text": {
+                        "tag": "lark_md",
+                        "content": "**触发分支:**\n${{ github.ref_name }}"
+                      }
+                    },
+                    {
+                      "is_short": true,
+                      "text": {
+                        "tag": "lark_md",
+                        "content": "**触发人:**\n${TRIGGER_USER}"
+                      }
+                    },
+                    {
+                      "is_short": true,
+                      "text": {
+                        "tag": "lark_md",
+                        "content": "**触发时间:**\n${START_TIME_DISPLAY}"
+                      }
+                    },
+                    {
+                      "is_short": true,
+                      "text": {
+                        "tag": "lark_md",
+                        "content": "**执行时长:**\n${DURATION_MIN}分${DURATION_SEC}秒"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "tag": "action",
+                  "actions": [
+                    {
+                      "tag": "button",
+                      "text": {
+                        "tag": "plain_text",
+                        "content": "查看详细日志"
+                      },
+                      "type": "primary",
+                      "url": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+          EOF
+          )
+
+          # 发送飞书通知（支持签名校验）
+          WEBHOOK_URL="${{ secrets.FEISHU_WEBHOOK_URL }}"
+
+          # 如果配置了签名密钥，则添加签名
+          if [ -n "${{ secrets.FEISHU_WEBHOOK_SECRET }}" ]; then
+            # 生成时间戳（秒级）
+            TIMESTAMP=$(date +%s)
+            
+            # 计算签名：SHA256(timestamp + "\n" + secret)
+            SIGN_STRING="${TIMESTAMP}\n${{ secrets.FEISHU_WEBHOOK_SECRET }}"
+            SIGNATURE=$(echo -n -e "${SIGN_STRING}" | openssl dgst -sha256 -binary | base64)
+            
+            echo "使用签名校验发送飞书通知"
+            echo "时间戳: ${TIMESTAMP}"
+            
+            # 在消息 JSON 中添加签名字段
+            CARD_JSON_WITH_SIGN=$(echo "${CARD_JSON}" | jq -c ". + {\"timestamp\": \"${TIMESTAMP}\", \"sign\": \"${SIGNATURE}\"}")
+            
+            curl -X POST "${WEBHOOK_URL}" \
+              -H 'Content-Type: application/json' \
+              -d "${CARD_JSON_WITH_SIGN}"
+          else
+            echo "发送飞书通知（无签名校验）"
+            curl -X POST "${WEBHOOK_URL}" \
+              -H 'Content-Type: application/json' \
+              -d "${CARD_JSON}"
+          fi
+
+  deploy:
+    name: 调用部署流程
+    if: ${{ github.event.inputs.deploy_after_build == 'true' }}
+    needs: build_and_push
+    uses: ./.github/workflows/deploy.yml
+    with:
+      image_ref: ${{ needs.build_and_push.outputs.image_ref }}
+      image_tag: ${{ needs.build_and_push.outputs.image_tag }}
+      service_name: ${{ github.event.inputs.deploy_service }}
+      transport: ${{ github.event.inputs.deploy_transport }}
+    secrets: inherit

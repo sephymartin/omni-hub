@@ -1,0 +1,116 @@
+name: 镜像部署
+
+on:
+  workflow_call:
+    inputs:
+      image_ref:
+        description: '源镜像完整引用'
+        required: true
+        type: string
+      image_tag:
+        description: '部署使用的镜像 tag'
+        required: true
+        type: string
+      service_name:
+        description: '需要更新的 docker compose 服务名'
+        required: true
+        type: string
+      transport:
+        description: '镜像传输方式: pull 或 copy'
+        required: true
+        type: string
+    secrets:
+      DEPLOY_HOST:
+        required: true
+      DEPLOY_PORT:
+        required: false
+      DEPLOY_USER:
+        required: true
+      DEPLOY_SSH_KEY:
+        required: true
+      DEPLOY_PATH:
+        required: true
+      DEPLOY_KNOWN_HOSTS:
+        required: false
+      REGISTRY_USERNAME:
+        required: false
+      REGISTRY_PASSWORD:
+        required: false
+
+jobs:
+  deploy:
+    name: 部署到目标服务器
+    runs-on: self-hosted
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT != '' && secrets.DEPLOY_PORT || '22' }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      IMAGE_REF: ${{ inputs.image_ref }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      SERVICE_NAME: ${{ inputs.service_name }}
+      TRANSPORT: ${{ inputs.transport }}
+    steps:
+      - name: 加载 SSH 私钥到 agent
+        uses: webfactory/ssh-agent@v0.9.1
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
+
+      - name: 准备 SSH 环境
+        shell: bash
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          if [ -n "${{ secrets.DEPLOY_KNOWN_HOSTS }}" ]; then
+            printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "${DEPLOY_PORT}" -H "${DEPLOY_HOST}" >> ~/.ssh/known_hosts
+          fi
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: 安装 skopeo
+        uses: warjiang/setup-skopeo@main
+        with:
+          version: latest
+
+      - name: 登录源镜像仓库
+        if: ${{ secrets.REGISTRY_USERNAME != '' && secrets.REGISTRY_PASSWORD != '' }}
+        shell: bash
+        run: |
+          REGISTRY_SERVER="${IMAGE_REF%%/*}"
+          skopeo login \
+            --username "${{ secrets.REGISTRY_USERNAME }}" \
+            --password "${{ secrets.REGISTRY_PASSWORD }}" \
+            "${REGISTRY_SERVER}"
+
+      - name: 复制镜像到目标服务器
+        if: ${{ inputs.transport == 'copy' }}
+        shell: bash
+        run: |
+          echo "📦 源镜像: ${IMAGE_REF}"
+          echo "🚀 目标服务: ${SERVICE_NAME}"
+          skopeo copy \
+            --dest-tls-verify=false \
+            "docker://${IMAGE_REF}" \
+            "docker://ssh://${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PORT}/${IMAGE_REF}"
+
+      - name: 通过远端拉取镜像部署
+        if: ${{ inputs.transport == 'pull' }}
+        shell: bash
+        run: |
+          REGISTRY_SERVER="${IMAGE_REF%%/*}"
+          REMOTE_LOGIN_CMD="true"
+          if [ -n "${{ secrets.REGISTRY_USERNAME }}" ] && [ -n "${{ secrets.REGISTRY_PASSWORD }}" ]; then
+            REMOTE_LOGIN_CMD="echo '${{ secrets.REGISTRY_PASSWORD }}' | docker login '${REGISTRY_SERVER}' --username '${{ secrets.REGISTRY_USERNAME }}' --password-stdin"
+          fi
+
+          ssh -p "${DEPLOY_PORT}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "set -e; ${REMOTE_LOGIN_CMD}; cd '${DEPLOY_PATH}' && IMAGE_TAG='${IMAGE_TAG}' docker compose pull '${SERVICE_NAME}' && IMAGE_TAG='${IMAGE_TAG}' docker compose up -d '${SERVICE_NAME}' && docker image prune -f"
+
+      - name: 通过镜像复制部署
+        if: ${{ inputs.transport == 'copy' }}
+        shell: bash
+        run: |
+          ssh -p "${DEPLOY_PORT}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "cd '${DEPLOY_PATH}' && IMAGE_TAG='${IMAGE_TAG}' docker compose up -d --pull never '${SERVICE_NAME}' && docker image prune -f"
